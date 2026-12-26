@@ -29,7 +29,7 @@ jobs:
             os: macos-15-intel  # Intel (macos-13 retired Dec 2025)
             cibw_archs: x86_64
           - name: macOS-arm64
-            os: macos-14  # Apple Silicon
+            os: macos-15  # Apple Silicon (macos-14 retired: its configuration is no longer supported)
             cibw_archs: arm64
           - name: Windows-x86_64
             os: windows-latest
