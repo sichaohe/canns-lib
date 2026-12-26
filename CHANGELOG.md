@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Upgrade CANNs together with this release.** A CANNs version that imports
+`canns_lib._ripser_core` (for `fuzzy_union`) fails on 1.0. The CANNs change
+that removes that import still works against canns-lib 0.12, so upgrade both
+together.
+
+### Changed
+- **Persistent homology is ASAph's.** `canns_lib.ripser.ripser` is now
+  `asaph.ripser` — the same function object — and `asaph>=1.0,<2` is a hard
+  dependency. The Rust Ripser engine (about 9,900 lines under `src/ripser/`),
+  its build script, the hugepage allocator shim and the CUDA kernels under
+  `kernel/` are gone from this crate; so are the feature flags that tuned the
+  engine (`parallel`, `hugepage`, `gpu`, `binary-heap`,
+  `legacy-auto-sparse`, `mimalloc` and the statistics probes). The only
+  feature left is `extension-module`.
+- **The auto-sparse kill switch is `ASAPH_NO_AUTO_SPARSE`** (was
+  `CANNS_RIPSER_NO_AUTO_SPARSE`), and `progress_bar` is drawn by asaph's own
+  progress bar rather than by the `ProgressCallback` class that used to live
+  here. `CANNS_RIPSER_STATS`, `CANNS_RIPSER_USE_LOCKFREE` and
+  `CANNS_RIPSER_APPARENT` no longer exist.
+- **Python 3.11 to 3.14.** `requires-python` is `>=3.11,<3.15`: asaph's wheels
+  start at 3.11, and its macOS wheels at deployment target 11.0, which is what
+  the release workflow now builds for.
+
+### Removed
+- **`canns_lib._ripser_core` is gone.** `import canns_lib._ripser_core` raises
+  `ImportError`. The module held the `fuzzy_union` kernel and the refusal stub
+  for the removed native shuffle.
+- **`canns_lib.ripser.fuzzy_union` is gone** with it. CANNs is gaining its own
+  implementation of that kernel; `docs/shuffle.md` records the semantics it has
+  to preserve.
+- **The ripser benchmark tree (`benchmarks/ripser/`, 48 files) is gone**, and
+  with it the head-to-head harness against ripser++, the standard suite, the
+  scale scan and the grid-cell corpus characterisation. Benchmarking
+  persistent homology is ASAph's job now. The fixes listed under Fixed below
+  were made to that tree before it was removed.
+- **The ripser behaviour tests are gone** (accuracy, basic, basic homology,
+  cocycles, complex topology, error handling, H2 homology, implementation
+  quality, ripser comparison, native threading, ASA kernels). They tested an
+  engine this repository no longer contains; ASAph tests its own. What remains
+  in `tests/` is the spatial suite, the shuffle pipeline, and
+  `test_ripser_is_asaph.py`, which pins `ripser is asaph.ripser`.
+- **`docs/plan_ripser_cpu_gpu_v2.md` and `example/try.py`** (a comparison
+  against ripser.py) are gone.
+
+### Behaviour differences for callers
+- `coeff` is capped at 251: asaph refuses a larger modulus with `ValueError`,
+  where 0.12.0 accepted 257 and 997.
+- A negative distance in a distance matrix is refused with a `ValueError`
+  naming the pair; 0.12.0 accepted it.
+- Two warnings 0.12.0 did not emit: a square `X` passed without
+  `distance_matrix=True` is taken as a point set, and a sparse distance matrix
+  that lists pairs only below the diagonal says so.
+- Barcodes are not guaranteed to be bit-identical to 0.12.0. asaph compares
+  distances as float32, but it does not convert a point cloud to float32 before
+  computing distances the way 0.12.0 did, so a bar that sits exactly on a
+  threshold can differ.
+
 ### Fixed
 - **Three more benchmark runners could not run at all.** The commit that made
   the runners sample the host's load while the child runs added
