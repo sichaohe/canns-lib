@@ -17,46 +17,55 @@
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Routhleck/canns-lib)
 [<img src="https://badges.ws/badge/Buy_Me_a_Coffee-ff813f?icon=buymeacoffee" />](https://buymeacoffee.com/forrestcai6)
 
-High-performance computational acceleration library for [CANNs](https://github.com/Routhleck/canns) (Continuous Attractor Neural Networks), providing optimized Rust implementations for computationally intensive tasks in neuroscience and topological data analysis.
+High-performance computational acceleration library for [CANNs](https://github.com/Routhleck/canns) (Continuous Attractor Neural Networks): a Rust spatial-navigation backend with Python bindings, and persistent homology through [ASAph](https://pypi.org/project/asaph/).
 
 ## Overview
 
-canns-lib is a modular library designed to provide high-performance computational backends for the CANNS Python package. It currently includes the Ripser module for topological data analysis, with plans for additional modules covering approximate nearest neighbors, dynamics computation, and other performance-critical operations.
+canns-lib provides computational backends for the CANNS Python package. Since 1.0 it ships one Rust backend, spatial navigation, and re-exports ASAph's persistent-homology engine under the module name `canns_lib.ripser` this package has always exposed. The Rust Ripser engine, its CUDA kernels and the benchmark harness that measured it left this repository in 1.0; they belong to ASAph now.
 
 ## Modules
 
-### 🔬 Ripser - Topological Data Analysis
+### 🔬 Persistent homology (ASAph)
 
-High-performance implementation of the Ripser algorithm for computing
-Vietoris-Rips persistence barcodes. Drop-in replacement for `ripser.py`
-with identical output (verified at the level of bar counts **and** per-
-dimension birth/death values on dense and sparse inputs).
+`canns_lib.ripser.ripser` **is** `asaph.ripser` — the same function object,
+with the arguments of the function of that name in ripser.py and a result
+dictionary of the same form. `asaph>=1.0,<2` is a hard dependency and is
+installed with this package; the engine, its options and its performance work
+are documented by [ASAph](https://pypi.org/project/asaph/).
 
-#### Performance vs `ripser.py` (v0.9.0)
+```python
+import numpy as np
+from canns_lib.ripser import ripser
 
-Measured by `benchmarks/ripser/harness/comprehensive_benchmark.py --fast` (24
-dense point-cloud tests, n ∈ {50, 100, 150, 300}, maxdim ∈ {1, 2},
-categories: circle, sphere, torus, random, clusters, grid, swiss_roll,
-moons, circles). Cross-validated on **macOS arm64** and **Linux x86_64
-(16-core A100 server, `RAYON_NUM_THREADS=16`)**.
+data = np.random.rand(100, 3)
+result = ripser(data, maxdim=2)
+print([len(diagram) for diagram in result["dgms"]])
+```
 
-| Platform                       | maxdim=1 | maxdim=2 | overall median |
-|------------------------------- |---------:|---------:|---------------:|
-| **Linux x86_64 / 16 cores**     | **0.97x** | **1.58x** | **1.30x** |
-| macOS arm64 (single benchmark) | 0.63x    | 1.10x    | 0.79x          |
+#### What changed for callers in 1.0
 
-Headline Linux maxdim=2 result: peak **1.91x** on torus n=300. Per-dimension
-persistence values match `ripser.py` exactly on both platforms
-(`counts_match=True | birth/death values match=True`).
-
-#### Performance vs `ripser.py` (v0.8.0 baseline, before this release)
-
-Same harness, same matrices:
-
-| Platform                       | v0.8.0 maxdim=1 | v0.8.0 maxdim=2 | v0.8.0 overall | v0.9.0 deltas                          |
-|------------------------------- |----------------:|----------------:|--------------:|----------------------------------------:|
-| Linux x86_64 / 16 cores        | 0.97x           | 1.03x           | 1.03x         | maxdim=2 **+0.55x**                  |
-| macOS arm64 (single benchmark) | 0.51x           | 0.98x           | 0.70x         | overall +0.09x, maxdim=2 +0.12x       |
+- **`canns_lib._ripser_core` is gone.** `import canns_lib._ripser_core` now
+  raises `ImportError`. Its `fuzzy_union` kernel and the refusal stub for the
+  removed native shuffle went with it.
+- **`fuzzy_union` is no longer part of this package.** CANNs is gaining its own
+  implementation of that kernel; see
+  [the shuffle and kernel guide](docs/shuffle.md).
+- **`coeff` is capped at 251.** asaph refuses a larger modulus with
+  `ValueError: Modulus must be a prime between 2 and 251`; 0.12.0 accepted 257
+  and 997.
+- **A negative distance in a distance matrix is refused** with a `ValueError`
+  naming the pair. 0.12.0 accepted it.
+- **Two warnings 0.12.0 did not emit**: a square `X` passed without
+  `distance_matrix=True` is taken as a point set, and a sparse distance matrix
+  that lists pairs only below the diagonal says so.
+- **`CANNS_RIPSER_NO_AUTO_SPARSE` is `ASAPH_NO_AUTO_SPARSE`.** The engine's own
+  switches (`CANNS_RIPSER_STATS`, `CANNS_RIPSER_USE_LOCKFREE`,
+  `CANNS_RIPSER_APPARENT`) no longer exist, because the code they switched on
+  is no longer here.
+- **Barcodes are not guaranteed to be bit-identical to 0.12.0.** asaph compares
+  distances as float32, as its documentation states, but it does not convert a
+  point cloud to float32 before computing distances the way 0.12.0 did, so a
+  bar that sits exactly on a threshold can differ.
 
 #### Shuffle null models with explicit parameters
 
@@ -96,40 +105,15 @@ The default result is a per-dimension list of maximum **finite** lifetimes.
 `return_details=True` also returns shifts, essential-class counts and complete
 diagrams. Finite maxima alone do not test essential classes.
 
-The previous private `_ripser_core.shuffle_null_model` computed a different
-neuron-distance null and has been removed; calls now raise a migration error.
-Its timing ratios against the full ASA workflow were not measurements of the
-same analysis and are no longer presented as acceleration results. Downstream
-ASA callers must use the coordinated CANNs update.
+The private `_ripser_core.shuffle_null_model` computed a different
+neuron-distance null and is gone with its module. Its timing ratios against
+the full ASA workflow were not measurements of the same analysis and are no
+longer presented as acceleration results. Downstream ASA callers must use the
+coordinated CANNs update.
 
-The public Rust `fuzzy_union` kernel can be used within that pipeline to build
-an owned dense float64 adjacency matrix without fixing its scientific
-parameters. See [the shuffle API, migration and kernel guide](docs/shuffle.md)
-for contracts, memory costs and examples. The generic shuffle API alone does
-not establish agreement with the ASA workflow or any paper.
-
-#### Features
-
-- **Algorithmic improvements**: Row-by-row edge generation, cleared
-  coboundary enumeration
-- **Memory optimization**: Structure-of-Arrays reduction matrix,
-  k-major binomial coefficient table, packed `(index, coefficient)`
-  `EntryT` (24 to 16 bytes), GAT-based static-dispatch cofacet
-  enumeration with inline simplex-vertex stack array
-- **Parallel processing**: Multi-threading with Rayon (enabled by default)
-- **Full Compatibility**: Drop-in replacement for `ripser.py` with identical API
-- **Multiple Metrics**: Support for Euclidean, Manhattan, Cosine, and custom distance metrics
-- **Sparse Matrices**: Efficient handling of sparse distance matrices
-- **Cocycle Computation**: Optional computation of representative cocycles
-- **Configurable feature-space shuffle**: explicit metric and persistence
-  parameters, reproducible per-feature shifts, bounded concurrency and
-  explicit failures; optional Rust `fuzzy_union` for dense adjacency construction
-  ([API guide](docs/shuffle.md))
-
-Two experimental paths are kept under env-flag opt-in only:
-`CANNS_RIPSER_USE_LOCKFREE=1` and `CANNS_RIPSER_APPARENT=1`. Both are
-correctness-fixed and match `ripser.py` outputs but are currently net-
-slower than sequential on this codebase.
+See [the shuffle API and migration guide](docs/shuffle.md) for contracts,
+memory costs and examples. The generic shuffle API alone does not establish
+agreement with the ASA workflow or any paper.
 
 ### 🧭 Spatial Navigation (RatInABox parity)
 
@@ -289,21 +273,18 @@ sparse_dm = sparse.coo_matrix((data, (row, col)), shape=(3, 3))
 # Compute with sparse matrix (automatically detected)
 result = ripser(sparse_dm, distance_matrix=True, maxdim=1)
 ```
-
 ## Compatibility
 
-The ripser module maintains 100% API compatibility with ripser.py:
+`canns_lib.ripser.ripser` is `asaph.ripser`: the call signature of the
+function of that name in ripser.py, and a result dictionary of the same form.
+The differences from canns-lib 0.12.0 are listed under
+[What changed for callers in 1.0](#what-changed-for-callers-in-10).
 
 ```python
-# These work identically
-import ripser as original_ripser
+import asaph
 from canns_lib.ripser import ripser
 
-result1 = original_ripser.ripser(data, maxdim=2)
-result2 = ripser(data, maxdim=2)
-
-# Results are numerically identical
-assert np.allclose(result1['dgms'][0], result2['dgms'][0])
+assert ripser is asaph.ripser
 ```
 
 ## Development
@@ -318,112 +299,36 @@ pip install maturin
 # Build and install
 git clone https://github.com/Routhleck/canns-lib.git
 cd canns-lib
-maturin develop --release --features parallel
+maturin develop --release
 
 # Run tests
 python -m pytest tests/ -v
 ```
 
-### Optional build features
-
-All of these are off by default, so the released wheel and `pip install -e .`
-are unchanged unless you ask for them.
-
-| Feature | What it does | How to turn it on |
-|---|---|---|
-| `parallel` | Rayon-parallel reduction and assembly. **On by default.** | `--features parallel` |
-| `hugepage` | `MADV_HUGEPAGE` on allocations of 2 MB or more. Linux only, and it is what maturin enables for the release wheels: the pivot map at dim=2 is a single ~13 GB allocation whose insert cost is dominated by page faults and TLB misses rather than by hashing. Worth about 1.24x end to end on a real 1200x1200 ASA workload. | `--features hugepage` |
-| `gpu` | An opt-in GPU apparent-pair pre-pass. The kernels in `kernel/` are compiled by `nvcc` when a CUDA toolkit is present and fall back to NVRTC, or to the CPU, when it is not -- so the build never requires a toolkit. On an A100 the pre-pass over 2.9e8 columns takes 0.093 s on the GPU against 12.0-15.5 s on the CPU. | `--features gpu` |
-| `binary-heap` | Restores `std::collections::BinaryHeap` as the reduction's working column heap, instead of the hand-rolled `CoboundaryHeap` (a classic top-down sift-down with an early exit, which is what ripser++'s `std::priority_queue` does). The two are pinned to the same pop order by a unit test. | `--features binary-heap` |
-| `legacy-auto-sparse` | Restores the pre-2026-10-20 auto-sparse condition, in which the sparse distance matrix was used whenever the threshold was below the maximum finite distance, without requiring the matrix to actually contain a missing pair. **This one exists for the ablation table and is not a supported configuration**: the unit tests pin the fixed behaviour and fail with this feature on. | `--features legacy-auto-sparse` |
-
-`mimalloc` (opt-in, and off by default because mimalloc 0.1.43 segfaults on
-macOS Darwin 26) and the timing/counter probes (`apparent-stats`,
-`gpu-phase-stats`, `walk-probe`) are documented in `Cargo.toml`, where each
-one says what it measures and what it costs.
-
-### The published wheels are CPU-only
-
-**The `gpu` feature is not in the release build.** `[tool.maturin]` sets
-`features = ["parallel", "hugepage", "extension-module"]`, so a wheel
-installed from PyPI contains no CUDA code at all: the apparent-pair pre-pass
-runs on the CPU, and the barcode is identical either way. The GPU pre-pass is
-an opt-in build, not a download.
-
-To get it, build the extension yourself:
-
-```bash
-# keep `extension-module` in the list: it is what makes PyO3 produce a
-# cdylib for Python instead of a binary linked against libpython
-maturin develop --release --features parallel,hugepage,extension-module,gpu
-```
-
-A CUDA toolkit is **not** required to build it. `build.rs` compiles
-`kernel/ripser_kernels.cu` with `nvcc` into a cubin and embeds it when a
-toolkit is on `PATH`; without one the build still succeeds and the driver
-JIT-compiles the same kernel file through NVRTC at run time. If there is no
-usable device, or the driver refuses the kernel, the run falls back to the CPU
-pre-pass - the library never *requires* a GPU to be correct, and the barcode
-does not change.
-
-To see which path a run actually took, set `CANNS_RIPSER_STATS=1` and read
-the `gpu_err` field of the `STATS` line on stderr: empty means the GPU
-pre-pass ran, and anything else is the reason it did not. A silent CPU
-fallback is otherwise indistinguishable from "the GPU was never tried".
-
-```bash
-CANNS_RIPSER_STATS=1 python -c "
-from canns_lib.ripser import ripser
-ripser(data, maxdim=2)
-" 2>&1 | grep -o 'gpu_err=\"[^\"]*\"'
-```
-
-The library uses **device 0**. `CUDA_VISIBLE_DEVICES` remaps which physical
-device that is, which is what you want on a host where another job holds the
-other device:
-
-```bash
-CUDA_VISIBLE_DEVICES=1 python -c "from canns_lib.ripser import ripser; ..."
-```
-
-The benchmark harness in `benchmarks/ripser/` has the same knob under the name
-`CANNS_BENCH_GPU` (it sets `CUDA_VISIBLE_DEVICES` for the child process), and
-it records the device in every row of every table it writes.
-
 ### Running Benchmarks
 
 ```bash
-cd benchmarks
-python compare_ripser.py --n-points 100 --maxdim 2 --trials 5
+python benchmarks/spatial/step_scaling_benchmark.py
 ```
 
-`benchmarks/ripser/` also carries the head-to-head harness against
-`ripser++`, the standard-suite runner, the scale scan and the load
-characterisation of the grid-cell corpus. Each table is produced by a
-runner, and every row records the number of cores used by processes that
-are **not** ours while that row was measured, so a table measured on a busy
-host can be told apart from one that was not. The tables themselves are not
-in the repository -- the grid-cell corpus they draw on has an unsettled
-licence -- and they are kept in the experiment record next to the analysis
-that turns them into numbers.
+The ripser benchmark tree (`benchmarks/ripser/`) left with the engine in 1.0:
+the head-to-head harness against `ripser++`, the standard suite, the scale
+scan and the grid-cell corpus characterisation are not in this repository any
+more. Benchmarking persistent homology is ASAph's job.
 
 ## Technical Details
 
-### Ripser Module Architecture
+### What is built here
 
-- **Dual API paths**: High-performance versions and full-featured versions with progress tracking
-- **Memory optimization**: Structure-of-Arrays layout, intelligent buffer reuse
-- **Sparse matrix support**: Efficient handling via neighbor intersection algorithms
-- **Progress tracking**: Built-in progress bars using tqdm when available
-- **Parallel processing**: Multi-threading with Rayon
-
-### Algorithmic Optimizations
-
-- **Dense edge enumeration**: O(n²) row-by-row generation vs O(n³) vertex decoding
-- **Sparse queries**: O(log k) binary search vs O(k) linear scan
-- **Cache-friendly data structures**: SoA matrix layout, k-major binomial tables
-- **Packed simplex entries**: `(index, coefficient)` packed into one
-  64-bit word, halving `DiameterEntryT` size from 24 to 16 bytes
+- **`src/spatial/`** — the Rust backend: `Environment`/`Agent` with geometry
+  helpers, OU dynamics, wall vectors and history export.
+- **`src/lib.rs`** — registers the `canns_lib` PyModule and its
+  `_spatial_core` submodule.
+- **`python/canns_lib/`** — the Python layer: `spatial` forwards to the Rust
+  extension, `ripser` re-exports `asaph.ripser` and adds
+  `shuffle_null_model`.
+- **ASAph** — computes the persistence. Nothing in this repository reduces a
+  filtration any more.
 
 ## License
 
@@ -468,13 +373,14 @@ If you want to cite this Rust backend specifically, you can additionally referen
 
 ## Acknowledgments
 
-### Ripser Module
 - **Ulrich Bauer**: Original Ripser algorithm and C++ implementation
 - **Christopher Tralie & Nathaniel Saul**: ripser.py Python implementation
+- **ASAph**: the persistent-homology engine this package uses since 1.0
 - **Rust community**: Amazing ecosystem of high-performance libraries
 
 ## Related Projects
 
+- [ASAph](https://pypi.org/project/asaph/): persistent homology behind `canns_lib.ripser`
 - [Ripser](https://github.com/Ripser/ripser): Original C++ implementation
 - [ripser.py](https://github.com/scikit-tda/ripser.py): Python bindings for Ripser
 - [CANNS](https://github.com/Routhleck/canns): Continuous Attractor Neural Networks

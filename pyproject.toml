@@ -4,16 +4,18 @@ build-backend = "maturin"
 
 [project]
 name = "canns-lib"
-description = "High-performance computational acceleration library for CANNS, providing optimized implementations for topological data analysis and neural network computations"
+description = "Computational acceleration for CANNS: RatInABox-compatible spatial navigation in Rust, with persistent homology through ASAph"
 authors = [
     { name="Sichao He", email="sichaohe@outlook.com" },
 ]
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.11,<4.0"
+requires-python = ">=3.11,<3.15"
 dynamic = ["version"]
 
 dependencies = [
+    # Persistent homology: `canns_lib.ripser` re-exports `asaph.ripser`.
+    "asaph>=1.0,<2",
     "numpy>=1.21.0",
     "scipy>=1.7.0",
     "scikit-learn>=1.0.0",
@@ -21,7 +23,7 @@ dependencies = [
 ]
 
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
@@ -45,10 +47,7 @@ Homepage = "https://github.com/routhleck/canns-lib"
 [project.optional-dependencies]
 dev = [
     "pytest>=6.0",
-    "pytest-benchmark>=3.4.0",
     "matplotlib>=3.3.0",
-    "persim>=0.3.0",
-    "ripser>=0.6.12",
     "ratinabox>=1.6.0",
 ]
 
@@ -56,19 +55,10 @@ dev = [
 python-source = "python"
 # Extract version from Cargo.toml
 version-from-cargo = true
-# Enable parallel features by default for releases. The `extension-module`
-# feature is also required so PyO3 produces a cdylib (not a libpython-linked
-# binary) when maturin invokes cargo. See Cargo.toml for the rationale.
-#
-# `hugepage` marks allocations >= 2 MB with MADV_HUGEPAGE. On the real ASA
-# workload it is worth 1.24x end to end (measured: 119.4 s -> 96.0 s mean over
-# three interleaved passes) with a bitwise-identical barcode on all 224
-# regression cells, because the pivot map is a single ~13 GB allocation and
-# 92% of its insert cost is page faults and TLB misses rather than hashing.
-# It is a no-op on non-Linux. Build with `--no-default-features` (or drop the
-# feature) to opt out: on a host with `defrag=madvise` under memory pressure a
-# marked region can stall while the kernel compacts.
-features = ["parallel", "hugepage", "extension-module"]
+# `extension-module` is what makes PyO3 produce a cdylib (not a libpython-linked
+# binary) when maturin invokes cargo. See Cargo.toml for the rationale. It is
+# the only feature left: the engine and the flags that tuned it are gone.
+features = ["extension-module"]
 
 [dependency-groups]
 dev = [

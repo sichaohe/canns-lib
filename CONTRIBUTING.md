@@ -27,13 +27,13 @@ We are committed to providing a welcoming and inclusive environment for all cont
 
 canns-lib is a high-performance computational library for CANNs (Continuous Attractor Neural Networks), written in Rust with Python bindings via PyO3. The project includes:
 
-- **Ripser module**: Topological data analysis backend
 - **Spatial module**: Spatial navigation and RatInABox-inspired functionality
+- **Persistent homology**: `canns_lib.ripser` re-exports [ASAph](https://pypi.org/project/asaph/) and adds the feature-shuffle null model; no persistence is computed in this repository
 - **Future modules**: Planned expansions for dynamics, approximate nearest neighbors, etc.
 
 ### Prerequisites
 
-- **Python**: 3.9 or higher
+- **Python**: 3.11 to 3.14 (per `pyproject.toml`)
 - **Rust**: Latest stable version (install via [rustup](https://rustup.rs/))
 - **Maturin**: For building Python extensions (`pip install maturin`)
 - **Git**: For version control
@@ -75,9 +75,6 @@ maturin develop
 
 # Release build (optimized, for testing performance)
 maturin develop --release
-
-# Disable default features if needed
-maturin develop --release --no-default-features
 ```
 
 ### 5. Verify Installation
@@ -89,7 +86,7 @@ pytest tests -v
 # Check Rust code
 cargo check
 cargo fmt --all -- --check
-cargo clippy --all-targets --all-features -- -D warnings
+cargo clippy --all-targets -- -D warnings
 ```
 
 ## How to Contribute
@@ -175,7 +172,7 @@ Documentation improvements are highly valued:
 
 - **Linter**: Use `clippy`
   ```bash
-  cargo clippy --all-targets --all-features -- -D warnings
+  cargo clippy --all-targets -- -D warnings
   ```
 
 - **Naming conventions**:
@@ -212,13 +209,13 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/) format:
 
 **Examples**:
 ```
-feat(ripser): add support for sparse distance matrices
+feat(spatial): add support for holes in polygonal environments
 
 fix(spatial): correct wall collision detection in polygonal environments
 
 docs: add examples for drift_velocity usage
 
-test(ripser): add regression tests for cocycles
+test(shuffle): add regression tests for replay offsets
 ```
 
 ## Testing
@@ -230,7 +227,7 @@ test(ripser): add regression tests for cocycles
 pytest tests -v
 
 # Run specific test file
-pytest tests/test_ripser.py -v
+pytest tests/test_shuffle_pipeline.py -v
 
 # Run with coverage
 pytest tests --cov=canns_lib --cov-report=html
@@ -260,11 +257,13 @@ cargo test --release
 If your change affects performance:
 
 ```bash
-# Run benchmarks
-python benchmarks/compare_ripser.py --n-points 100 --maxdim 2 --trials 5
+# Run the spatial benchmark
+python benchmarks/spatial/step_scaling_benchmark.py
 
 # Compare before and after your changes
 ```
+
+Persistent-homology benchmarks belong to [ASAph](https://pypi.org/project/asaph/); this repository no longer carries a ripser benchmark tree.
 
 ## Pull Request Process
 
@@ -285,7 +284,7 @@ python benchmarks/compare_ripser.py --n-points 100 --maxdim 2 --trials 5
 
    # Rust
    cargo fmt --all
-   cargo clippy --all-targets --all-features
+   cargo clippy --all-targets
    cargo test --release
    ```
 
@@ -375,7 +374,7 @@ maturin build --release --interpreter python3.11
 maturin develop
 
 # Use rust-gdb or rust-lldb for debugging
-rust-gdb --args python -c "import canns_lib; canns_lib.ripser(...)"
+rust-gdb --args python -c "import canns_lib; canns_lib.spatial.Environment(...)"
 ```
 
 ### Performance Profiling
@@ -399,14 +398,13 @@ The codebase is organized as:
 canns-lib/
 |-- src/
 |   |-- lib.rs           # Main PyO3 module registration
-|   |-- ripser/          # Ripser module implementation
 |   `-- spatial/         # Spatial module implementation
 |-- python/canns_lib/
 |   |-- __init__.py      # Python package entry point
-|   |-- ripser/          # Ripser Python wrapper
+|   |-- ripser/          # asaph re-export + shuffle null model
 |   `-- spatial/         # Spatial Python wrapper
 |-- tests/               # Python tests
-`-- benchmarks/          # Performance benchmarks
+`-- benchmarks/spatial/  # Spatial performance benchmark
 ```
 
 ## Community

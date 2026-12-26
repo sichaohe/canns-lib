@@ -11,7 +11,7 @@ density selection, graph construction and persistence. Those data-dependent
 steps must run again on each shuffled activity matrix. Shuffling a previously
 selected point cloud or reusing the real-data PCA or graph changes the null
 model. Use the coordinated [CANNs PR #103](https://github.com/Routhleck/canns/pull/103)
-for the full ASA workflow, including its optional Rust kernels.
+for the full ASA workflow.
 
 See the [complete ASA benchmark protocol](https://github.com/Routhleck/canns/pull/103)
 for comparison with the original Python multiprocessing implementation.
@@ -68,7 +68,7 @@ shuffle_null_model(
 | `distance_matrix` | Must be `False`. Passing `True` fails before any rounds run; see below. |
 | `maxdim` | Nonnegative integer maximum homology dimension, passed to Ripser. |
 | `thresh` | Nonnegative finite threshold within the float32 range, or positive infinity. Passed to Ripser. |
-| `coeff` | Prime coefficient-field modulus between 2 and 251, matching the native 8-bit field limit. |
+| `coeff` | Prime coefficient-field modulus between 2 and 251; asaph refuses a larger one. |
 | `do_cocycles` | Boolean forwarded to Ripser. Shuffle results retain diagrams only, even when cocycles are computed. |
 | `seed` | Nonnegative integer or `None`; seeds a local NumPy generator for offsets only. Boolean seeds are rejected. |
 | `shifts` | Optional integer matrix of shape `(num_shuffles, N)` with `0 <= offset < T`. Cannot be combined with `seed`. |
@@ -198,17 +198,17 @@ after the error has been raised.
 
 **Breaking change:** the former
 `canns_lib._ripser_core.shuffle_null_model` computed a neuron-distance null
-that bypassed ASA time-state analysis. That algorithm has been removed. The
-private name only raises a migration `ValueError`; it is not an alias for
-the public function.
+that bypassed ASA time-state analysis. That algorithm has been removed, and in
+1.0 the whole `canns_lib._ripser_core` module went with it: the name now raises
+`ImportError` instead of the migration `ValueError` it used to raise.
 
 For a generic feature-space null, use the explicit public parameters above.
 This public implementation computes distances between rows, which is a
 different statistical object from the removed private algorithm. It also
 replaces the earlier unreleased callback proposal: remove `pipeline` and
 `pipeline_kwargs` arguments. Applications needing their own preprocessing
-should own that workflow and may use `generate_offsets`, `ripser` and
-`fuzzy_union` as separate building blocks.
+should own that workflow and may use `generate_offsets` and `ripser` as
+separate building blocks.
 
 For complete ASA shuffle, use the coordinated update in
 [CANNs PR #103](https://github.com/Routhleck/canns/pull/103), where typed
@@ -217,73 +217,61 @@ pipeline. As of 2026-09-20, no released CANNs version includes this update;
 there is no released minimum version to pin yet. Update both development
 branches together, or wait for a release containing the companion change.
 Do not upgrade only canns-lib for a CANNs deployment using the removed private
-entry point, and do not turn its migration error into an empty null.
+entry point, and do not turn its absence into an empty null.
 
 Old timing ratios compared different computations and statistical objects.
 They do not establish acceleration of the complete ASA workflow. Benchmark
 equivalent pipelines using identical inputs, offsets, scientific parameters
 and full persistence outputs before drawing a performance conclusion.
 
-## Optional Rust dense fuzzy-union kernel
+## The fuzzy-union kernel left this package in 1.0
+
+`canns_lib.ripser.fuzzy_union` was a Rust kernel that built an owned dense
+float64 adjacency matrix from directed edge lists. It is gone in 1.0, together
+with the rest of `canns_lib._ripser_core`; CANNs is gaining its own
+implementation of the same kernel. This section records the semantics that
+implementation has to preserve, for anyone porting a pipeline that called it.
 
 ```python
 import numpy as np
-from canns_lib.ripser import fuzzy_union
 
 rows = np.array([0, 0, 1, 1], dtype=np.int64)
 cols = np.array([1, 1, 0, 1], dtype=np.int64)
 weights = np.array([0.2, 0.7, 0.5, 0.25], dtype=np.float64)
-adjacency = fuzzy_union(rows, cols, weights, n=2)
-# Directed (0, 1) uses the last weight, 0.7, rather than summing duplicates.
-np.testing.assert_allclose(adjacency, [[0.0, 0.85], [0.85, 0.4375]])
+# Directed (0, 1) used the last weight, 0.7, rather than summing duplicates.
+# adjacency == [[0.0, 0.85], [0.85, 0.4375]]
 ```
 
-The kernel first assigns directed entries `X[rows[k], cols[k]] = weights[k]`
-in input order. Repeated directed edges use their **last supplied value**;
-missing directed entries are zero. It then computes
+The kernel first assigned directed entries `X[rows[k], cols[k]] = weights[k]`
+in input order. Repeated directed edges used their **last supplied value**;
+missing directed entries were zero. It then computed
 `X + X.T - X * X.T`, preserving that arithmetic order. A diagonal value `a`
-becomes `a + a - a * a`; it is not silently cleared.
+became `a + a - a * a`; it was not silently cleared.
 
-The inputs must be one-dimensional contiguous NumPy arrays: int64 indices and
-float64 weights, with equal lengths. `n` is a nonnegative matrix dimension,
-indices must lie in `[0, n)`, and every weight must be finite. Use
+The inputs had to be one-dimensional contiguous NumPy arrays: int64 indices and
+float64 weights, with equal lengths. `n` was a nonnegative matrix dimension,
+indices had to lie in `[0, n)`, and every weight had to be finite. Use
 `np.ascontiguousarray` with the appropriate dtype when adapting other array
-layouts. NaN/infinite weights and out-of-bounds indices are rejected. Empty
-edge arrays are valid, including `n=0`.
+layouts. NaN/infinite weights and out-of-bounds indices were rejected. Empty
+edge arrays were valid, including `n=0`.
 
-Weights are not clipped or normalized. Membership weights normally lie in
-`[0, 1]`; values outside that interval are accepted as finite numeric inputs
-but need not produce a membership interpretation. Extreme finite weights can
-also overflow the arithmetic; finiteness of the inputs is not an output-bound
+Weights were not clipped or normalized. Membership weights normally lie in
+`[0, 1]`; values outside that interval were accepted as finite numeric inputs
+but need not produce a membership interpretation. Extreme finite weights could
+also overflow the arithmetic; finiteness of the inputs was not an output-bound
 guarantee for such values.
 
-The result is an owned, dense float64 `(n, n)` array backed by its own Rust
-allocation. Inputs are not mutated and the result does not borrow their
-storage. This ownership statement does not imply a particular NumPy
-`OWNDATA` flag: a native owner may be attached as the array's base object.
-The operation still needs **O(n²)** memory: the dense output alone is
-`8 * n * n` bytes, in addition to edge arrays and the rest of the pipeline.
-It avoids allocating separate full directed, transposed and output matrices;
-it does not make an arbitrarily large dense graph inexpensive.
+The result was an owned, dense float64 `(n, n)` array. The operation still
+needed **O(n²)** memory: the dense output alone is `8 * n * n` bytes, in
+addition to edge arrays and the rest of the pipeline. It avoided allocating
+separate full directed, transposed and output matrices; it did not make an
+arbitrarily large dense graph inexpensive.
 
-`fuzzy_union` does not choose neighbors, compute membership weights, select
-points, perform PCA, shuffle data or compute persistence. Call it inside a
+The kernel did not choose neighbors, compute membership weights, select points,
+perform PCA, shuffle data or compute persistence. Call a replacement inside a
 pipeline only where its directed-assignment and union semantics match the
 analysis being replaced. Do not assume bitwise equality with code using
 different floating-point reassociation or fast-math settings; verify downstream
 selection, graphs and diagrams for the intended implementation.
 
-## PH allocation changes and performance interpretation
-
-The PH backend also avoids retaining unused simplices in the terminal
-dimension, streams or batches assembly, and limits initial reduction-storage
-reservations. These are allocation and memory-engineering changes. They do
-not replace the complete shuffle pipeline, change its scientific parameters,
-or justify the removed large speedup ratios.
-
-Measure PH-only and complete-pipeline time separately, alongside peak memory,
-with matching inputs and outputs. A memory reduction does not automatically
-imply a large runtime improvement; a finite-filtration-threshold comparison
-is also distinct from a same-threshold backend comparison.
-
-See the [package README](../README.md) for installation and the general Ripser API.
+See the [package README](../README.md) for installation and the general ripser API.

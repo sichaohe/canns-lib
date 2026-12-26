@@ -53,7 +53,7 @@ jobs:
     - name: Install Python dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install maturin pytest numpy scipy scikit-learn ripser
+        pip install maturin pytest numpy scipy scikit-learn matplotlib
 
     - name: Build and install package
       shell: bash
@@ -67,7 +67,7 @@ jobs:
         try:
             import canns_lib
             from canns_lib.ripser import ripser
-            import canns_lib._ripser_core
+            import canns_lib._spatial_core
             print('Package installed successfully')
             print('Ripser module found')
             print('Core module found')
@@ -96,15 +96,10 @@ jobs:
     - name: Check Rust formatting
       run: cargo fmt --all -- --check
 
-    - name: Run Clippy (default features)
+    - name: Run Clippy
       run: |
         export PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1
         cargo clippy --lib
-
-    - name: Run Clippy (with parallel features)
-      run: |
-        export PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1
-        cargo clippy --lib --features parallel
 
     - name: Set up Python
       uses: actions/setup-python@v5

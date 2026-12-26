@@ -18,14 +18,17 @@ canns-lib: High-performance computational acceleration library for CANNS
 This library provides optimized Rust implementations for various computational tasks
 needed by the CANNS (Continuous Attractor Neural Networks) package, including:
 
-- ripser: Topological data analysis with persistent homology (Ripser algorithm)
 - spatial: RatInABox-compatible spatial navigation (Environment / Agent)
+
+Persistent homology is not computed here: `canns_lib.ripser` re-exports
+`asaph.ripser` (<https://pypi.org/project/asaph/>) and adds the feature-shuffle
+null model on top of it.
 
 All modules are designed for high performance while maintaining easy-to-use Python APIs.
 """
 
-# Import the Rust extension module - this makes _ripser_core and _spatial_core available
-from .canns_lib import _ripser_core, _spatial_core  # noqa: F401
+# Import the Rust extension module - this makes _spatial_core available
+from .canns_lib import _spatial_core  # noqa: F401
 
 # Import Python wrapper modules
 from . import ripser, spatial

@@ -47,9 +47,8 @@ jobs:
         CIBW_BUILD: cp311-* cp312-* cp313-* cp314-*
         CIBW_ARCHS: ${{ matrix.platform.cibw_archs }}
         PYO3_USE_ABI3_FORWARD_COMPATIBILITY: 1
-        CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=${{
-          matrix.platform.cibw_archs == 'arm64' && '11.0' || '10.12'
-          }}
+        # 11.0 on both: the wheel depends on asaph, whose macOS wheels start there.
+        CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=11.0
 
     - uses: actions/upload-artifact@v4
       with:
