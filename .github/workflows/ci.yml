@@ -37,7 +37,14 @@ jobs:
         python-version: ${{ matrix.python-version }}
 
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
+      uses: dtolnay/rust-toolchain@master
+      with:
+        # rustc 1.101.0 (stable, 2026-12-22) fails with an internal compiler
+        # error on x86_64-pc-windows-msvc while compiling the numpy crate
+        # 0.28.0 ("place local already assigned to" in rustc_codegen_ssa).
+        # 1.99.1 is the toolchain of the last green run of master. The other
+        # platforms stay on stable.
+        toolchain: ${{ matrix.os == 'windows-latest' && '1.99.1' || 'stable' }}
 
     - name: Cache Rust dependencies
       uses: actions/cache@v4
